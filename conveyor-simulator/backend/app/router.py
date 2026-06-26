@@ -57,7 +57,7 @@ async def create_carton(req: CreateCartonRequest) -> dict:
         id=req.carton_id,
         so_id=req.so_id,
         station_id=req.station_id,
-        segment_id="induction",
+        segment_id="induction_A",
         position=0.0,
         status="traveling",
         carrier=req.carrier,

@@ -12,6 +12,7 @@ from . import state
 from .config import BELT_SPEED, CLOSER_DWELL, CORS_ORIGINS, OPENWM_URL, TICK_INTERVAL
 from .layout import (
     CLOSER_BRANCHES,
+    CLOSER_TO_SORTER_FEED,
     CLOSERS,
     INDUCTION_BRANCHES,
     LAYOUT,
@@ -90,7 +91,9 @@ async def _advance_carton(carton: ConveyorCarton) -> bool:
             ).total_seconds()
             if elapsed >= CLOSER_DWELL:
                 carton.status = "traveling"
-                carton.segment_id = "sorter_feed"
+                carton.segment_id = CLOSER_TO_SORTER_FEED.get(
+                    carton.closer_id or "", "sorter_feed_1"
+                )
                 carton.position = 0.0
                 carton.closer_dwell_started = None
                 return True
@@ -101,11 +104,18 @@ async def _advance_carton(carton: ConveyorCarton) -> bool:
 async def _handle_segment_end(carton: ConveyorCarton) -> None:
     seg = LAYOUT[carton.segment_id]
 
-    if carton.segment_id == "induction":
-        spur = INDUCTION_BRANCHES.get(carton.station_id)
-        if spur:
-            carton.segment_id = spur
-            carton.position = 0.0
+    # ── Induction belt: branch at each station spur (round-robin routing) ──
+    if seg.id == "induction_A":
+        carton.segment_id = "spur_sta_01" if carton.station_id == "STA-01" else "induction_B"
+        carton.position = 0.0
+
+    elif seg.id == "induction_B":
+        carton.segment_id = "spur_sta_02" if carton.station_id == "STA-02" else "induction_C"
+        carton.position = 0.0
+
+    elif seg.id == "induction_C":
+        carton.segment_id = "spur_sta_03"
+        carton.position = 0.0
 
     elif seg.type == "spur" and seg.station_id is not None:
         # Arrived at pick station
@@ -123,12 +133,10 @@ async def _handle_segment_end(carton: ConveyorCarton) -> None:
             carton.position = 0.0
 
     elif seg.id in ("merge_sta_01", "merge_sta_02", "merge_sta_03"):
-        # Merge path → post-pick belt
         carton.segment_id = "post_pick"
         carton.position = 0.0
 
     elif seg.id == "post_pick":
-        # Route to least-busy closer (unless one is already assigned post-pick)
         closer = _pick_least_busy_closer()
         carton.closer_id = closer
         spur = CLOSER_BRANCHES[closer]
@@ -146,22 +154,45 @@ async def _handle_segment_end(carton: ConveyorCarton) -> None:
         carton.closer_dwell_started = datetime.now(timezone.utc)
 
     elif seg.type == "closer":
-        # After dwell (handled in _advance_carton), transition was already done.
-        # This branch is a fallback for immediate segment end.
-        carton.segment_id = "sorter_feed"
+        # Safety fallback: dwell timer in _advance_carton handles this normally
+        carton.segment_id = CLOSER_TO_SORTER_FEED.get(
+            carton.closer_id or "", "sorter_feed_1"
+        )
         carton.position = 0.0
 
-    elif seg.id == "sorter_feed":
-        carton.segment_id = "sorter"
+    # ── Sorter loop (clockwise) ──────────────────────────────────────────────
+    elif seg.id in ("sorter_feed_1", "sorter_feed_2"):
+        carton.segment_id = "sorter_entry"
         carton.position = 0.0
 
-    elif seg.id == "sorter":
-        if carton.ramp_id is None:
-            # Hold at sorter until ramp is assigned
-            carton.position = 0.99
+    elif seg.id == "sorter_entry":
+        carton.segment_id = "sorter_loop_top_R"
+        carton.position = 0.0
+
+    elif seg.id == "sorter_loop_top_R":
+        carton.segment_id = "sorter_loop_right"
+        carton.position = 0.0
+
+    elif seg.id == "sorter_loop_right":
+        carton.segment_id = "sorter_divert_10"
+        carton.position = 0.0
+
+    elif seg.id.startswith("sorter_divert_"):
+        # next_segments[0] = ramp exit, next_segments[1] = continue in loop
+        ramp_num = int(seg.id.split("_")[-1])
+        if carton.ramp_id is not None and carton.ramp_id == ramp_num:
+            carton.segment_id = f"ramp_{ramp_num:02d}"
         else:
-            carton.segment_id = f"ramp_{carton.ramp_id:02d}"
-            carton.position = 0.0
+            carton.segment_id = seg.next_segments[-1]
+        carton.position = 0.0
+
+    elif seg.id == "sorter_loop_left":
+        carton.segment_id = "sorter_loop_top_L"
+        carton.position = 0.0
+
+    elif seg.id == "sorter_loop_top_L":
+        carton.segment_id = "sorter_loop_top_R"
+        carton.position = 0.0
 
     elif seg.type == "ramp":
         carton.status = "on_ramp"

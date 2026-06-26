@@ -24,6 +24,8 @@ export interface SalesOrder {
   customer: string;
   status: SOStatus;
   requested_date: string | null;
+  departure_date: string | null;
+  route: string | null;
   notes: string | null;
   created_at: string;
   lines: SOLine[];

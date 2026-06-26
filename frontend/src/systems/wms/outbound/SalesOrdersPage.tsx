@@ -1,4 +1,4 @@
-﻿import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Plus, Search, Trash2 } from "lucide-react";
 
@@ -41,6 +41,29 @@ const STATUS_VARIANT: Record<SOStatus, "default" | "success" | "warning" | "seco
 
 const ALL_STATUSES: SOStatus[] = ["DRAFT", "NEW", "ACTIVE", "PICKING", "PARTIAL", "SHIPPED", "CLOSED", "CANCELLED"];
 
+const ROUTES = ["FedEx", "UPS", "DHL", "Other"];
+
+const ROUTE_STYLE: Record<string, string> = {
+  FedEx: "bg-blue-100 text-blue-700",
+  UPS:   "bg-yellow-100 text-yellow-800",
+  DHL:   "bg-red-100 text-red-700",
+};
+
+function RouteBadge({ route }: { route: string | null }) {
+  if (!route) return <span className="text-muted-foreground">—</span>;
+  const cls = ROUTE_STYLE[route] ?? "bg-slate-100 text-slate-600";
+  return (
+    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${cls}`}>
+      {route}
+    </span>
+  );
+}
+
+function fmtDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  return iso.slice(0, 10);
+}
+
 export default function SalesOrdersPage() {
   const { data: sos = [], isLoading } = useSalesOrders();
   const { data: products = [] } = useProducts();
@@ -58,6 +81,8 @@ export default function SalesOrdersPage() {
     reference: "",
     customer: "",
     requested_date: "",
+    departure_date: "",
+    route: "",
     lines: [{ product_id: 0, qty_ordered: 1 }],
   });
 
@@ -72,10 +97,12 @@ export default function SalesOrdersPage() {
       reference: form.reference,
       customer: form.customer,
       requested_date: form.requested_date || null,
+      departure_date: form.departure_date || null,
+      route: form.route || null,
       lines: form.lines.filter((l) => l.product_id > 0 && l.qty_ordered > 0),
     });
     setDialogOpen(false);
-    setForm({ reference: "", customer: "", requested_date: "", lines: [{ product_id: 0, qty_ordered: 1 }] });
+    setForm({ reference: "", customer: "", requested_date: "", departure_date: "", route: "", lines: [{ product_id: 0, qty_ordered: 1 }] });
   };
 
   const filteredSos = useMemo(() => {
@@ -94,7 +121,6 @@ export default function SalesOrdersPage() {
     e.preventDefault();
     const container = containerRef.current;
     if (!container) return;
-
     const move = (ev: MouseEvent) => {
       const rect = container.getBoundingClientRect();
       const next = ev.clientY - rect.top;
@@ -116,7 +142,7 @@ export default function SalesOrdersPage() {
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
             className="pl-8"
-            placeholder="Search reference or customerâ€¦"
+            placeholder="Search reference or customer…"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
           />
@@ -142,7 +168,7 @@ export default function SalesOrdersPage() {
               <DialogTitle>New sales order</DialogTitle>
             </DialogHeader>
             <form onSubmit={submit} className="grid gap-4">
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 gap-4">
                 <div className="grid gap-2">
                   <Label htmlFor="ref">Reference</Label>
                   <Input
@@ -161,6 +187,8 @@ export default function SalesOrdersPage() {
                     onChange={(e) => setForm({ ...form, customer: e.target.value })}
                   />
                 </div>
+              </div>
+              <div className="grid grid-cols-3 gap-4">
                 <div className="grid gap-2">
                   <Label htmlFor="reqdate">Requested date</Label>
                   <Input
@@ -169,6 +197,29 @@ export default function SalesOrdersPage() {
                     value={form.requested_date}
                     onChange={(e) => setForm({ ...form, requested_date: e.target.value })}
                   />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="depdate">Departure date</Label>
+                  <Input
+                    id="depdate"
+                    type="date"
+                    value={form.departure_date}
+                    onChange={(e) => setForm({ ...form, departure_date: e.target.value })}
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="route">Route</Label>
+                  <select
+                    id="route"
+                    className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+                    value={form.route}
+                    onChange={(e) => setForm({ ...form, route: e.target.value })}
+                  >
+                    <option value="">— select route —</option>
+                    {ROUTES.map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
               <div className="space-y-2">
@@ -189,9 +240,9 @@ export default function SalesOrdersPage() {
                         setForm({ ...form, lines });
                       }}
                     >
-                      <option value={0}>â€” select product â€”</option>
+                      <option value={0}>— select product —</option>
                       {products.map((p) => (
-                        <option key={p.id} value={p.id}>{p.sku} â€” {p.name}</option>
+                        <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
                       ))}
                     </select>
                     <Input
@@ -228,14 +279,17 @@ export default function SalesOrdersPage() {
 
       {/* Split area */}
       <div ref={containerRef} className="flex-1 flex flex-col min-h-0">
-        {/* Upper panel */}
+        {/* Upper panel — order list */}
         <div style={{ height: splitPx }} className="overflow-auto">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Reference</TableHead>
                 <TableHead>Customer</TableHead>
+                <TableHead>Created</TableHead>
                 <TableHead>Requested</TableHead>
+                <TableHead>Departure</TableHead>
+                <TableHead>Route</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Lines</TableHead>
               </TableRow>
@@ -243,11 +297,11 @@ export default function SalesOrdersPage() {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="text-center text-muted-foreground">Loadingâ€¦</TableCell>
+                  <TableCell colSpan={8} className="text-center text-muted-foreground">Loading…</TableCell>
                 </TableRow>
               ) : filteredSos.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={5} className="text-center text-muted-foreground">No sales orders found</TableCell>
+                  <TableCell colSpan={8} className="text-center text-muted-foreground">No sales orders found</TableCell>
                 </TableRow>
               ) : (
                 filteredSos.map((so) => (
@@ -262,7 +316,18 @@ export default function SalesOrdersPage() {
                       </Link>
                     </TableCell>
                     <TableCell>{so.customer}</TableCell>
-                    <TableCell className="text-muted-foreground">{so.requested_date ?? "â€”"}</TableCell>
+                    <TableCell className="text-muted-foreground tabular-nums">
+                      {fmtDate(so.created_at)}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground tabular-nums">
+                      {fmtDate(so.requested_date)}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground tabular-nums">
+                      {fmtDate(so.departure_date)}
+                    </TableCell>
+                    <TableCell>
+                      <RouteBadge route={so.route} />
+                    </TableCell>
                     <TableCell>
                       <Badge variant={STATUS_VARIANT[so.status]}>{so.status}</Badge>
                     </TableCell>
@@ -280,7 +345,7 @@ export default function SalesOrdersPage() {
           className="shrink-0 h-1.5 cursor-row-resize bg-border hover:bg-primary transition-colors"
         />
 
-        {/* Lower panel */}
+        {/* Lower panel — lines of selected order */}
         <div className="flex-1 overflow-auto">
           {selectedSo === null ? (
             <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
@@ -308,7 +373,7 @@ export default function SalesOrdersPage() {
                     return (
                       <TableRow key={ln.id}>
                         <TableCell>
-                          <span className="font-mono">{p?.sku ?? "?"}</span> â€” {p?.name}
+                          <span className="font-mono">{p?.sku ?? "?"}</span> — {p?.name}
                         </TableCell>
                         <TableCell className="text-right">{ln.qty_ordered}</TableCell>
                         <TableCell className="text-right">{ln.qty_shipped}</TableCell>

@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Truck } from "lucide-react";
 
@@ -66,7 +66,14 @@ export default function SalesOrderDetailPage() {
     return map;
   }, [stock]);
 
-  if (!so) return <div className="text-muted-foreground">Loadingâ€¦</div>;
+  const ROUTE_STYLE: Record<string, string> = {
+    FedEx: "bg-blue-100 text-blue-700",
+    UPS: "bg-yellow-100 text-yellow-800",
+    DHL: "bg-red-100 text-red-700",
+  };
+  const routeCls = so?.route ? (ROUTE_STYLE[so.route] ?? "bg-slate-100 text-slate-600") : "";
+
+  if (!so) return <div className="text-muted-foreground">Loading&hellip;</div>;
 
   const productById = (pid: number) => products.find((p) => p.id === pid);
 
@@ -120,10 +127,18 @@ export default function SalesOrderDetailPage() {
         <CardHeader className="flex flex-row items-start justify-between">
           <div>
             <CardTitle className="font-mono">{so.reference}</CardTitle>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Customer: {so.customer} Â· Requested: {so.requested_date ?? "â€”"} Â·{" "}
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+              <span>Customer: <span className="text-foreground font-medium">{so.customer}</span></span>
+              <span>Created: {so.created_at.slice(0, 10)}</span>
+              {so.requested_date && <span>Requested: {so.requested_date}</span>}
+              {so.departure_date && <span>Departure: <span className="text-foreground">{so.departure_date}</span></span>}
+              {so.route && (
+                <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${routeCls}`}>
+                  {so.route}
+                </span>
+              )}
               <Badge variant="outline">{so.status}</Badge>
-            </p>
+            </div>
           </div>
           {so.status !== "SHIPPED" && so.status !== "CLOSED" && so.status !== "CANCELLED" && (
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -200,11 +215,11 @@ export default function SalesOrderDetailPage() {
                               setForm({ ...form, lines });
                             }}
                           >
-                            <option value={0}>â€” select location â€”</option>
+                            <option value={0}>— select location —</option>
                             {stocks.map((s) => (
                               <option key={s.id} value={s.location_id}>
                                 {s.location_code} ({s.quantity} avail
-                                {s.lot_number ? ` Â· lot ${s.lot_number}` : ""})
+                                {s.lot_number ? ` · lot ${s.lot_number}` : ""})
                               </option>
                             ))}
                           </select>
@@ -237,7 +252,7 @@ export default function SalesOrderDetailPage() {
                       disabled={createShipment.isPending || shipShipment.isPending}
                     >
                       {createShipment.isPending || shipShipment.isPending
-                        ? "Shippingâ€¦"
+                        ? "Shipping…"
                         : "Pick & ship"}
                     </Button>
                   </DialogFooter>
@@ -263,7 +278,7 @@ export default function SalesOrderDetailPage() {
                 return (
                   <TableRow key={ln.id}>
                     <TableCell>
-                      <span className="font-mono">{p?.sku ?? "?"}</span> â€” {p?.name}
+                      <span className="font-mono">{p?.sku ?? "?"}</span> — {p?.name}
                     </TableCell>
                     <TableCell className="text-right">{ln.qty_ordered}</TableCell>
                     <TableCell className="text-right">{ln.qty_shipped}</TableCell>
@@ -309,10 +324,10 @@ export default function SalesOrderDetailPage() {
                         {s.status}
                       </Badge>
                     </TableCell>
-                    <TableCell>{s.carrier ?? "â€”"}</TableCell>
-                    <TableCell>{s.tracking_number ?? "â€”"}</TableCell>
+                    <TableCell>{s.carrier ?? "—"}</TableCell>
+                    <TableCell>{s.tracking_number ?? "—"}</TableCell>
                     <TableCell className="text-muted-foreground">
-                      {s.shipped_at ? new Date(s.shipped_at).toLocaleString() : "â€”"}
+                      {s.shipped_at ? new Date(s.shipped_at).toLocaleString() : "—"}
                     </TableCell>
                   </TableRow>
                 ))}

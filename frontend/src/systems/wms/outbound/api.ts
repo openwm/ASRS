@@ -43,6 +43,8 @@ export function useCreateSalesOrder() {
       reference: string;
       customer: string;
       requested_date?: string | null;
+      departure_date?: string | null;
+      route?: string | null;
       notes?: string | null;
       lines: SOLineInput[];
     }) => {

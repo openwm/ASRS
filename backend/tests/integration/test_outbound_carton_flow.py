@@ -9,9 +9,14 @@ Covers:
 Requires the full stack to be running:
     docker compose up
 
-Run:
-    docker exec -e TEST_DATABASE_URL=... apcs-api python -m pytest \
+Run (automatic pick):
+    docker exec apcs-api python -m pytest \
         tests/integration/test_outbound_carton_flow.py -v -s
+
+Run (manual pick via GUI — test pauses at the pick station):
+    docker exec -e MANUAL_PICK=1 apcs-api python -m pytest \
+        tests/integration/test_outbound_carton_flow.py -v -s
+    Then go to http://localhost:5173/devices/picking/<station-id> and confirm the pick.
 """
 import os
 import time
@@ -23,6 +28,7 @@ import pytest
 # Override with your own values when running outside Docker.
 WMS = os.environ.get("WMS_API_URL", "http://localhost:8000")
 SIM = os.environ.get("CONVEYOR_SIMULATOR_URL", "http://localhost:8001")
+MANUAL_PICK = os.environ.get("MANUAL_PICK", "").lower() in ("1", "true", "yes")
 
 
 # ---------------------------------------------------------------------------
@@ -153,15 +159,30 @@ def test_outbound_carton_conveyed_picked_and_sorted():
     task_id = task["id"]
     print(f"[step 6] WCS task {task_id} is at_dock on {station_id}")
 
-    # ── 8. Operator picks — advance then complete ────────────────────────────
-    adv = wms.post(f"/api/wcs/stations/{station_id}/tasks/{task_id}/advance")
-    assert adv.status_code == 200, adv.text
-    assert adv.json()["status"] == "picking"
+    # ── 8. Operator picks ────────────────────────────────────────────────────
+    if MANUAL_PICK:
+        print(
+            f"\n*** MANUAL PICK MODE ***\n"
+            f"    Go to: http://localhost:5173/devices/picking/{station_id}\n"
+            f"    Confirm the pick for SO {so_id}, then the test will continue automatically.\n"
+        )
 
-    comp = wms.post(f"/api/wcs/stations/{station_id}/tasks/{task_id}/complete")
-    assert comp.status_code == 200, comp.text
-    assert comp.json()["status"] == "completed"
-    print(f"[step 7] Pick confirmed — task completed, WCS closing carton")
+        def task_completed():
+            queue = wms.get(f"/api/wcs/stations/{station_id}/queue").json()
+            t = next((t for t in queue.get("tasks", []) if t["id"] == task_id), None)
+            return t if t and t["status"] == "completed" else None
+
+        _wait(task_completed, timeout=300, interval=2.0, label="manual pick: task completed")
+        print(f"[step 7] Pick confirmed via GUI — task completed, WCS closing carton")
+    else:
+        adv = wms.post(f"/api/wcs/stations/{station_id}/tasks/{task_id}/advance")
+        assert adv.status_code == 200, adv.text
+        assert adv.json()["status"] == "picking"
+
+        comp = wms.post(f"/api/wcs/stations/{station_id}/tasks/{task_id}/complete")
+        assert comp.status_code == 200, comp.text
+        assert comp.json()["status"] == "completed"
+        print(f"[step 7] Pick confirmed — task completed, WCS closing carton")
 
     # ── 9. Carton travels through closer → sorter → ramp ────────────────────
     def carton_on_ramp():

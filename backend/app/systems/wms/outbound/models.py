@@ -31,6 +31,8 @@ class SalesOrder(Base):
     customer: Mapped[str] = mapped_column(String(128), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="NEW")
     requested_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    departure_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    route: Mapped[str | None] = mapped_column(String(64), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

@@ -160,30 +160,39 @@ All Shelf-to-Person WCS endpoints are unchanged (`/stations`, `/tasks`, `/carton
 ### Physical layout (SVG 1400×900)
 
 ```
-y= 80  ─────────────── INDUCTION BELT ───────────────
-              │                  │                  │
-y=300      STA-01             STA-02             STA-03
-              │                  │                  │
-y=420  ──────────────── POST-PICK BELT ─────────────────
-                    │                      │
-y=540           CLOSER-01             CLOSER-02
-                    │                      │
-y=660  ─────────────── SORTER FEED ────────────────────
-                              │
-y=720                       SORTER
-                    ┌─┬─┬─┬─┬─┬─┬─┬─┬─┬─┐
-y=820             R1 R2 R3 R4 R5 R6 R7 R8 R9 R10
+y= 80  ── induction_A ──┬── induction_B ──┬── induction_C ──
+                         ↓                 ↓                 ↓
+y=300                 STA-01            STA-02            STA-03
+                         │                 │                 │
+y=420  ──────────────── POST-PICK BELT ─────────────────────
+                    │                           │
+y=540           CLOSER-01                   CLOSER-02
+               feed_1→                       ←feed_2
+y=640  ─────────────────── SORTER FEEDS (merge at x=700) ────
+                                  ↓ sorter_entry
+y=670  ──────────── SORTER LOOP TOP (→ right) ───────────────
+       │                                                     │
+y=790  ── R1 ─ R2 ─ R3 ─ R4 ─ R5 ─ R6 ─ R7 ─ R8 ─ R9 ─R10 (← left, divert gates)
+       ↑                                                     │
+y=670  ── LOOP LEFT (↑ recirculate) ── LOOP TOP L (→) ──────
+                                                        ↑
+y=800  [R01] [R02] [R03] [R04] [R05] [R06] [R07] [R08] [R09] [R10]
 ```
+
+Station assignment is **round-robin** (STA-01 → STA-02 → STA-03 → STA-01 …), skipping stations that are at capacity.
 
 ### Tick loop behaviour
 
 The 10 Hz loop moves each `traveling` carton along its segment at `BELT_SPEED` (default 60 SVG-px/s). At segment boundaries:
 
-- **Induction end** → branch to station spur matching `carton.station_id`
+- **induction_A end** → branch to `spur_sta_01` if `station_id==STA-01`, else `induction_B`
+- **induction_B end** → branch to `spur_sta_02` if `station_id==STA-02`, else `induction_C`
+- **induction_C end** → always to `spur_sta_03`
 - **Station spur end** → enter station; `status = waiting_pick`; notify WCS
 - **Station end** (after `picking-done` callback) → pick least-busy closer; route to closer spur
-- **Closer** → `status = waiting_close`; auto-advance after `CLOSER_DWELL` seconds (default 3s)
-- **Sorter** → hold at 0.99 until `ramp_id` is set by WCS; then route to ramp
+- **Closer** → `status = waiting_close`; auto-advance after `CLOSER_DWELL` seconds (default 3s); routes to `sorter_feed_1` (CLOSER-01) or `sorter_feed_2` (CLOSER-02)
+- **Sorter feeds** → converge to `sorter_entry` → enter `sorter_loop_top_R`
+- **Sorter loop** → clockwise: top-R → right side → divert_10…divert_01 (exit if `ramp_id` matches) → loop_left → loop_top_L → top-R (recirculate if no match yet)
 - **Ramp** → `status = on_ramp`; notify WCS
 
 ### Simulator REST endpoints

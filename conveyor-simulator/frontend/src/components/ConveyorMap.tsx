@@ -32,14 +32,14 @@ function interpolateOnSegment(seg: Segment, t: number): Waypoint {
   return seg.waypoints[seg.waypoints.length - 1];
 }
 
-function BeltPath({ seg }: { seg: Segment }) {
+function BeltPath({ seg, color = "#cbd5e1", width = 10 }: { seg: Segment; color?: string; width?: number }) {
   const pts = seg.waypoints.map((w) => `${w.x},${w.y}`).join(" ");
   return (
     <polyline
       points={pts}
       fill="none"
-      stroke="#cbd5e1"
-      strokeWidth={10}
+      stroke={color}
+      strokeWidth={width}
       strokeLinecap="round"
       strokeLinejoin="round"
     />
@@ -56,10 +56,11 @@ export default function ConveyorMap({ layout, cartons }: Props) {
 
   const stationSegs = Object.values(segments).filter((s) => s.type === "station");
   const closerSegs = Object.values(segments).filter((s) => s.type === "closer");
-  const sorterSeg = segments["sorter"];
   const rampSegs = Object.values(segments).filter((s) => s.type === "ramp");
+
+  // Belt paths: include ramp and closer so the conveyor runs through every machine
   const beltSegs = Object.values(segments).filter(
-    (s) => s.type === "belt" || s.type === "spur"
+    (s) => s.type === "belt" || s.type === "spur" || s.type === "ramp" || s.type === "closer"
   );
   const mergeSeg = Object.values(segments).filter((s) => s.id.startsWith("merge_"));
 
@@ -69,33 +70,70 @@ export default function ConveyorMap({ layout, cartons }: Props) {
       className="w-full h-full"
       style={{ background: "#f8fafc" }}
     >
-      {/* Belt paths (bottom layer) */}
+      {/* ── Belt paths ─────────────────────────────────────────────────── */}
       {[...beltSegs, ...mergeSeg].map((seg) => (
         <BeltPath key={seg.id} seg={seg} />
       ))}
 
-      {/* Pick station boxes */}
+      {/* ── Pick stations — top-view workstation (person + table) ──────── */}
       {stationSegs.map((seg) => {
         const x = seg.waypoints[0].x;
         return (
           <g key={seg.id}>
+            {/* Station area background */}
             <rect
-              x={x - 40}
-              y={250}
-              width={80}
-              height={140}
-              rx={8}
+              x={x - 30}
+              y={264}
+              width={60}
+              height={82}
+              rx={6}
               fill="#e0e7ff"
               stroke="#6366f1"
-              strokeWidth={2}
+              strokeWidth={1.5}
             />
+
+            {/* Belt channel through station (narrow strip) */}
+            <rect
+              x={x - 5}
+              y={264}
+              width={10}
+              height={82}
+              rx={2}
+              fill="#c7d2fe"
+            />
+
+            {/* Operator — head (circle, top view) */}
+            <circle cx={x + 18} cy={274} r={9} fill="#3730a3" />
+            {/* Operator — body (ellipse below head) */}
+            <ellipse
+              cx={x + 18}
+              cy={289}
+              rx={7}
+              ry={9}
+              fill="#4338ca"
+              opacity={0.7}
+            />
+
+            {/* Work table / pick surface */}
+            <rect
+              x={x + 5}
+              y={282}
+              width={10}
+              height={18}
+              rx={2}
+              fill="#a5b4fc"
+              stroke="#6366f1"
+              strokeWidth={0.75}
+            />
+
+            {/* Station label */}
             <text
               x={x}
-              y={326}
+              y={358}
               textAnchor="middle"
-              fontSize={11}
+              fontSize={9}
               fill="#4338ca"
-              fontWeight="600"
+              fontWeight="700"
             >
               {seg.station_id}
             </text>
@@ -103,27 +141,33 @@ export default function ConveyorMap({ layout, cartons }: Props) {
         );
       })}
 
-      {/* Closing machine boxes */}
+      {/* ── Closing machines — transparent overlay centred on conveyor ─── */}
+      {/* Belt is drawn underneath (via beltSegs); box sits over the belt  */}
       {closerSegs.map((seg) => {
         const x = seg.waypoints[0].x;
         const closerId = x < 700 ? "CLOSER-01" : "CLOSER-02";
+        // Mid-point between station bottom (~y=358) and sorter label (~y=664)
+        const cy = 511;
+        const bw = 38;
+        const bh = 68;
         return (
           <g key={seg.id}>
             <rect
-              x={x - 40}
-              y={490}
-              width={80}
-              height={140}
-              rx={8}
+              x={x - bw / 2}
+              y={cy - bh / 2}
+              width={bw}
+              height={bh}
+              rx={6}
               fill="#fef3c7"
+              fillOpacity={0.45}
               stroke="#d97706"
-              strokeWidth={2}
+              strokeWidth={1.5}
             />
             <text
               x={x}
-              y={566}
+              y={cy + 4}
               textAnchor="middle"
-              fontSize={11}
+              fontSize={8}
               fill="#92400e"
               fontWeight="600"
             >
@@ -133,63 +177,39 @@ export default function ConveyorMap({ layout, cartons }: Props) {
         );
       })}
 
-      {/* Sorter box */}
-      {sorterSeg && (
-        <g>
-          <rect
-            x={sorterSeg.waypoints[0].x - 70}
-            y={645}
-            width={140}
-            height={130}
-            rx={8}
-            fill="#dcfce7"
-            stroke="#16a34a"
-            strokeWidth={2}
-          />
-          <text
-            x={sorterSeg.waypoints[0].x}
-            y={718}
-            textAnchor="middle"
-            fontSize={13}
-            fill="#15803d"
-            fontWeight="700"
-          >
-            SORTER
-          </text>
-        </g>
-      )}
+      {/* ── Sorter label (no background) ────────────────────────────────── */}
+      <text
+        x={700}
+        y={664}
+        textAnchor="middle"
+        fontSize={10}
+        fill="#16a34a"
+        fontWeight="700"
+        letterSpacing={1}
+      >
+        SORTER
+      </text>
 
-      {/* Ramp slots */}
+      {/* ── Ramp labels below conveyor lines ────────────────────────────── */}
       {rampSegs.map((seg) => {
         const x = seg.waypoints[0].x;
         const rampId = seg.ramp_id ?? 0;
         return (
-          <g key={seg.id}>
-            <rect
-              x={x - 50}
-              y={760}
-              width={100}
-              height={95}
-              rx={6}
-              fill="#f1f5f9"
-              stroke="#94a3b8"
-              strokeWidth={1.5}
-            />
-            <text
-              x={x}
-              y={816}
-              textAnchor="middle"
-              fontSize={12}
-              fill="#475569"
-              fontWeight="600"
-            >
-              R{rampId}
-            </text>
-          </g>
+          <text
+            key={seg.id}
+            x={x}
+            y={882}
+            textAnchor="middle"
+            fontSize={10}
+            fill="#475569"
+            fontWeight="600"
+          >
+            R{rampId}
+          </text>
         );
       })}
 
-      {/* Carton rectangles */}
+      {/* ── Carton rectangles ───────────────────────────────────────────── */}
       {cartons.map((carton) => {
         const seg = segments[carton.segment_id];
         if (!seg) return null;
@@ -227,7 +247,7 @@ export default function ConveyorMap({ layout, cartons }: Props) {
         );
       })}
 
-      {/* Legend */}
+      {/* ── Legend ──────────────────────────────────────────────────────── */}
       <g transform="translate(20, 20)">
         {Object.entries(CARRIER_COLORS).map(([carrier, color], i) => (
           <g key={carrier} transform={`translate(${i * 90}, 0)`}>

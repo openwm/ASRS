@@ -26,6 +26,8 @@ MAX_QUEUE_DEPTH = 5
 MAX_AMR_COUNT = 3
 REFILL_THRESHOLD = 3
 
+_station_rr_idx: int = 0  # round-robin counter for station assignment
+
 CARRIER_RAMP_GROUPS: dict[str, list[int]] = {
     "FedEx": [1, 2, 3],
     "UPS":   [4, 5, 6],
@@ -407,6 +409,7 @@ async def exception_task(station_id: str, task_id: str) -> PickTask:
 # -- Carton management --------------------------------------------------------
 
 async def create_carton(so_id: int, so_lines_data: list[dict]) -> OutboundCarton:
+    global _station_rr_idx
     stations = await list_stations()
     eligible = [
         s for s in stations
@@ -415,7 +418,18 @@ async def create_carton(so_id: int, so_lines_data: list[dict]) -> OutboundCarton
     if not eligible:
         raise NoCapacityError("All stations at capacity -- cannot create carton")
 
-    home_station = min(eligible, key=lambda s: (s.queue_depth, s.amr_count))
+    eligible_ids = {s.station_id for s in eligible}
+    station_by_id = {s.station_id: s for s in stations}
+    n = len(STATIONS)
+    home_station = None
+    for _ in range(n):
+        candidate = STATIONS[_station_rr_idx % n]
+        _station_rr_idx = (_station_rr_idx + 1) % n
+        if candidate in eligible_ids:
+            home_station = station_by_id[candidate]
+            break
+    if home_station is None:
+        home_station = min(eligible, key=lambda s: (s.queue_depth, s.amr_count))
 
     now = datetime.now(timezone.utc)
     deadline = now + timedelta(hours=24)

@@ -27,6 +27,8 @@ class SOCreate(BaseModel):
     reference: str
     customer: str
     requested_date: date | None = None
+    departure_date: date | None = None
+    route: str | None = None
     notes: str | None = None
     lines: list[SOLineCreate]
 
@@ -38,6 +40,8 @@ class SORead(BaseModel):
     customer: str
     status: str
     requested_date: date | None
+    departure_date: date | None
+    route: str | None
     notes: str | None
     created_at: datetime
     lines: list[SOLineRead]
